@@ -1,0 +1,3 @@
+# Preserve vendored runtime/model bytes exactly and keep generated files out of review diffs.
+dist/face-mosaic/vendor/** -diff -text
+dist/face-mosaic/models/** -diff -text

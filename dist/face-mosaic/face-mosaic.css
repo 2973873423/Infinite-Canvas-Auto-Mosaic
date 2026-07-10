@@ -1,0 +1,128 @@
+.ic-face-mosaic-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.ic-face-mosaic-run {
+  min-width: 96px;
+  height: 32px;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.ic-face-mosaic-run.running i,
+.ic-face-mosaic-run.running svg {
+  animation: ic-face-mosaic-spin 1s linear infinite;
+}
+
+.ic-face-mosaic-settings-button.active {
+  background: var(--strong, #111827);
+  color: var(--strong-text, #fff);
+}
+
+.image-edit-tools.ic-face-mosaic-tools {
+  display: none;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line, #e5e7eb);
+}
+
+.image-edit-tools.ic-face-mosaic-tools.open {
+  display: flex !important;
+}
+
+.ic-face-mosaic-tools label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  color: var(--muted, #64748b);
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.ic-face-mosaic-tools select {
+  min-width: 72px;
+  height: 28px;
+  padding: 0 24px 0 8px;
+  border: 1px solid var(--line, #e5e7eb);
+  border-radius: 6px;
+  color: var(--ink, #111827);
+  background: var(--panel, #fff);
+  font: inherit;
+}
+
+.ic-face-mosaic-range {
+  flex-direction: column;
+  align-items: stretch !important;
+  gap: 2px !important;
+  min-width: 118px;
+}
+
+.ic-face-mosaic-range > span {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ic-face-mosaic-range output {
+  color: var(--ink, #111827);
+}
+
+.ic-face-mosaic-range input[type="range"] {
+  width: 118px;
+  accent-color: #ef4444;
+}
+
+.ic-face-mosaic-toggle input {
+  width: 15px;
+  height: 15px;
+  accent-color: #ef4444;
+}
+
+.ic-face-mosaic-status {
+  min-width: 120px;
+  max-width: 260px;
+  overflow-wrap: anywhere;
+}
+
+.ic-face-mosaic-status[data-kind="success"] {
+  color: #15803d;
+}
+
+.ic-face-mosaic-status[data-kind="warning"] {
+  color: #b45309;
+}
+
+.ic-face-mosaic-status[data-kind="error"] {
+  color: #dc2626;
+}
+
+.image-edit-panel.video-preview-mode .ic-face-mosaic-controls,
+.image-edit-panel.video-preview-mode .ic-face-mosaic-tools {
+  display: none !important;
+}
+
+@media (max-width: 900px) {
+  .ic-face-mosaic-run {
+    min-width: 32px;
+    width: 32px;
+    padding: 0;
+  }
+
+  .ic-face-mosaic-run span {
+    display: none;
+  }
+
+  .image-edit-tools.ic-face-mosaic-tools {
+    align-items: flex-end;
+  }
+}
+
+@keyframes ic-face-mosaic-spin {
+  to { transform: rotate(360deg); }
+}
