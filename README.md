@@ -1,6 +1,6 @@
 # Infinite Canvas 自动人脸特效插件
 
-为大熊无限画布图片编辑器添加完全离线的自动人脸处理。0.2.0 同时支持原有马赛克和赛博风金属面部网格；视频编辑模式不会显示该入口。
+为大熊无限画布编辑器添加完全离线的自动人脸处理。0.3.0 支持图片马赛克、图片赛博金属网格，以及智能画布中的视频赛博网格预览与导出。
 
 ## 功能
 
@@ -11,6 +11,10 @@
 - 设置使用 `localStorage` v2 保存，首次运行会自动迁移原 v1 马赛克设置。
 - 直接绘制到宿主 `editDrawCanvas`，每次自动处理只调用一次 `pushEditDrawHistory()`。
 - 保留宿主原有画笔修正、撤销和“应用”流程；可选自动保存。
+- 智能画布视频预览器支持最多 4 张脸的实时网格跟踪；经典画布的视频行为保持不变。
+- 视频最长 60 秒，导出尺寸最高为横屏 1920×1080／竖屏 1080×1920，成片固定静音。
+- 导出按素材原时长从头播放录制，优先 MP4，不支持时自动降级为 WebM，并在原视频右侧创建新节点。
+- 成片超过 50MB 或上传失败时自动下载到本地，原视频始终不变。
 - 全部模型、WASM 和脚本随插件本地安装，运行时不请求 CDN。
 
 ## 安装
@@ -46,18 +50,21 @@ node --check dist/face-mosaic/face-mosaic.js
 
 ```powershell
 $env:CANVAS_URL = "http://localhost:3000"
+$env:MOSAIC_SMOKE_IMAGE_PATH = "F:\测试素材\人脸.png"
 node tests/browser-smoke.mjs
 ```
 
+只检查智能画布的视频 UI、宿主接口以及 MP4/WebM 静音录制能力时，可额外设置 `$env:VIDEO_UI_ONLY = "1"`。
+
 ## 目录
 
-- `dist\face-mosaic\core.js`：纯几何、马赛克、网格样式和坐标映射。
-- `dist\face-mosaic\face-mosaic.js`：宿主 UI、检测、关键点和绘制集成。
+- `dist\face-mosaic\core.js`：纯几何、马赛克、网格样式、视频输出参数和轨迹匹配。
+- `dist\face-mosaic\face-mosaic.js`：宿主 UI、图片处理、视频预览、实时录制与节点创建。
 - `dist\face-mosaic\models`：本地检测与关键点模型。
 - `dist\face-mosaic\vendor`：本地 MediaPipe Tasks Vision 运行时。
 - `patch.py`：安装、校验、卸载。
 
-当前版本只处理静态图片。视频跟踪留作后续里程碑。
+视频第一版不支持马赛克、区间裁剪、后台或快速导出、4K、长视频和逐帧手工修正。
 
 ## 许可
 

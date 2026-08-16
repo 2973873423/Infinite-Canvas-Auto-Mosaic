@@ -13,7 +13,7 @@ import uuid
 from pathlib import Path
 
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 PROJECT_ROOT = Path(__file__).resolve().parent
 PAYLOAD_DIR = PROJECT_ROOT / "dist" / "face-mosaic"
 PAGE_NAMES = ("canvas.html", "smart-canvas.html")

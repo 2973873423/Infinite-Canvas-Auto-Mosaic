@@ -1,10 +1,10 @@
 {
   "name": "infinite-canvas-auto-mosaic",
-  "version": "0.2.0",
-  "description": "Offline automatic face mosaic and cyber-mesh patch for Infinite Canvas.",
+  "version": "0.3.0",
+  "description": "Offline automatic face mosaic and cyber-mesh image/video patch for Infinite Canvas.",
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/core.test.mjs && python -m unittest tests.test_patcher"
+    "test": "node --test tests/*.test.mjs && python -m unittest tests.test_patcher"
   }
 }

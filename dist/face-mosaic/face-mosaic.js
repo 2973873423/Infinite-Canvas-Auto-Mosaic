@@ -9,10 +9,16 @@ import {
   mapDetectionToWindow,
   mapLandmarksToImage,
   mosaicRegion,
-  recognitionProfile
+  recognitionProfile,
+  selectVideoRecorderFormat,
+  updateVideoFaceTracks,
+  validateVideoExportRequest,
+  videoBitrate,
+  videoFrameRate,
+  videoOutputSize
 } from "./core.js";
 
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 const STORAGE_KEY = "infiniteCanvas.faceMosaic.settings.v2";
 const LEGACY_STORAGE_KEY = "infiniteCanvas.faceMosaic.settings.v1";
 const DEFAULT_SETTINGS = Object.freeze({
@@ -41,13 +47,27 @@ const state = {
   runToken: 0,
   detectorPromises: new Map(),
   landmarkerPromise: null,
+  videoLandmarkerPromise: null,
+  videoLandmarkerConfidence: null,
   settings: loadSettings(),
   modal: null,
   runButton: null,
   settingsButton: null,
   tools: null,
   status: null,
-  modalObserver: null
+  modalObserver: null,
+  video: {
+    enabled: false,
+    overlay: null,
+    inferenceCanvas: null,
+    tracks: [],
+    frameCallback: 0,
+    frameCallbackKind: "",
+    lastInferenceAt: -Infinity,
+    inferencePending: false,
+    source: "",
+    exportSession: null
+  }
 };
 
 function clamp(value, min, max) {
@@ -142,22 +162,22 @@ function installUi() {
   tools.className = "image-edit-tools ic-face-mosaic-tools";
   tools.setAttribute("aria-label", "自动人脸特效设置");
   tools.innerHTML = `
-    <label><span>效果</span><select data-ic-mosaic-setting="effect">
+    <label class="ic-image-only"><span>效果</span><select data-ic-mosaic-setting="effect">
       <option value="mosaic">马赛克</option><option value="cybermesh">赛博金属网格</option>
     </select></label>
     <label><span>识别</span><select data-ic-mosaic-setting="recognitionStrength">
       <option value="loose">宽松</option><option value="standard">标准</option><option value="strict">严格</option>
     </select></label>
-    <label><span>范围</span><select data-ic-mosaic-setting="detectionModel">
+    <label class="ic-image-only"><span>范围</span><select data-ic-mosaic-setting="detectionModel">
       <option value="mixed">混合</option><option value="short">近景</option><option value="full">远景</option>
     </select></label>
-    <label class="ic-effect-mosaic"><span>强度</span><select data-ic-mosaic-setting="mosaicStrength">
+    <label class="ic-image-only ic-effect-mosaic"><span>强度</span><select data-ic-mosaic-setting="mosaicStrength">
       <option value="light">轻隐私</option><option value="standard">标准隐私</option><option value="strong">强隐私</option>
     </select></label>
-    <label class="ic-face-mosaic-range ic-effect-mosaic"><span>扩展 <output data-ic-mosaic-output="paddingPercent"></output></span>
+    <label class="ic-image-only ic-face-mosaic-range ic-effect-mosaic"><span>扩展 <output data-ic-mosaic-output="paddingPercent"></output></span>
       <input type="range" min="0" max="35" step="1" data-ic-mosaic-setting="paddingPercent">
     </label>
-    <label class="ic-face-mosaic-range ic-effect-mosaic"><span>块大小 <output data-ic-mosaic-output="blockScalePercent"></output></span>
+    <label class="ic-image-only ic-face-mosaic-range ic-effect-mosaic"><span>块大小 <output data-ic-mosaic-output="blockScalePercent"></output></span>
       <input type="range" min="50" max="160" step="5" data-ic-mosaic-setting="blockScalePercent">
     </label>
     <label class="ic-effect-cybermesh"><span>配色</span><select data-ic-mosaic-setting="meshPreset">
@@ -173,9 +193,15 @@ function installUi() {
       <input type="range" min="0" max="100" step="5" data-ic-mosaic-setting="opacityPercent">
     </label>
     <label class="ic-face-mosaic-toggle ic-effect-cybermesh"><input type="checkbox" data-ic-mosaic-setting="showPoints"><span>节点</span></label>
-    <label class="ic-face-mosaic-toggle"><input type="checkbox" data-ic-mosaic-setting="autoApply"><span>自动保存</span></label>
-    <button type="button" class="image-edit-btn secondary" data-ic-mosaic-rerun title="重新检测">
+    <label class="ic-image-only ic-face-mosaic-toggle"><input type="checkbox" data-ic-mosaic-setting="autoApply"><span>自动保存</span></label>
+    <button type="button" class="image-edit-btn secondary ic-image-only" data-ic-mosaic-rerun title="重新检测">
       <i data-lucide="refresh-cw" class="w-4 h-4"></i><span>重新检测</span>
+    </button>
+    <button type="button" class="image-edit-btn primary ic-video-only" data-ic-video-export title="从头播放并导出静音视频">
+      <i data-lucide="download" class="w-4 h-4"></i><span>导出视频</span>
+    </button>
+    <button type="button" class="image-edit-btn secondary ic-video-only" data-ic-video-cancel title="取消导出" hidden>
+      <i data-lucide="x" class="w-4 h-4"></i><span>取消</span>
     </button>
     <span class="image-edit-sub ic-face-mosaic-status" role="status" aria-live="polite"></span>
   `;
@@ -188,12 +214,14 @@ function installUi() {
   syncSettingsUi();
   setBusy(state.busy);
 
-  runButton.addEventListener("click", runAutoEffect);
+  runButton.addEventListener("click", run);
   settingsButton.addEventListener("click", () => {
     tools.classList.toggle("open");
     settingsButton.classList.toggle("active", tools.classList.contains("open"));
   });
-  tools.querySelector("[data-ic-mosaic-rerun]").addEventListener("click", runAutoEffect);
+  tools.querySelector("[data-ic-mosaic-rerun]").addEventListener("click", run);
+  tools.querySelector("[data-ic-video-export]").addEventListener("click", exportVideo);
+  tools.querySelector("[data-ic-video-cancel]").addEventListener("click", cancelVideoExport);
   tools.querySelectorAll("[data-ic-mosaic-setting]").forEach((control) => {
     const update = () => {
       const key = control.dataset.icMosaicSetting;
@@ -202,6 +230,10 @@ function installUi() {
       state.settings = normalizedSettings(state.settings);
       saveSettings();
       syncSettingsUi();
+      if (isVideoEditor()) {
+        state.video.lastInferenceAt = -Infinity;
+        drawVideoMesh(state.video.overlay);
+      }
     };
     control.addEventListener("input", update);
     control.addEventListener("change", update);
@@ -211,12 +243,18 @@ function installUi() {
   state.modalObserver = new MutationObserver(() => {
     if (!modal.classList.contains("open")) {
       state.runToken += 1;
+      disposeVideoSession();
+      setBusy(false);
       tools.classList.remove("open");
       settingsButton.classList.remove("active");
       setStatus("");
     }
+    syncMediaUi();
   });
-  state.modalObserver.observe(modal, { attributes: true, attributeFilter: ["class"] });
+  state.modalObserver.observe(modal, { attributes: true, subtree: true, attributeFilter: ["class", "src"] });
+  document.getElementById("previewCurrentVideo")?.addEventListener("seeked", resetVideoTracks);
+  document.getElementById("previewCurrentVideo")?.addEventListener("loadedmetadata", syncMediaUi);
+  syncMediaUi();
   window.refreshIcons?.();
 }
 
@@ -232,10 +270,33 @@ function syncSettingsUi() {
     if (output) output.textContent = `${state.settings[key]}%`;
   }
   const meshMode = state.settings.effect === "cybermesh";
-  state.tools.querySelectorAll(".ic-effect-mosaic").forEach((node) => node.hidden = meshMode);
-  state.tools.querySelectorAll(".ic-effect-cybermesh").forEach((node) => node.hidden = !meshMode);
+  const videoMode = isVideoEditor();
+  state.tools.querySelectorAll(".ic-image-only").forEach((node) => node.hidden = videoMode);
+  state.tools.querySelectorAll(".ic-video-only").forEach((node) => {
+    node.hidden = !videoMode
+      || (node.matches("[data-ic-video-cancel]") && !state.video.exportSession)
+      || (node.matches("[data-ic-video-export]") && Boolean(state.video.exportSession));
+  });
+  state.tools.querySelectorAll(".ic-effect-mosaic").forEach((node) => node.hidden = videoMode || meshMode);
+  state.tools.querySelectorAll(".ic-effect-cybermesh").forEach((node) => node.hidden = !videoMode && !meshMode);
+  syncRunButtonLabel();
+}
+
+function syncMediaUi() {
+  if (!state.tools) return;
+  const videoMode = isVideoEditor();
+  state.tools.classList.toggle("ic-video-mode", videoMode);
+  if (!videoMode && (state.video.enabled || state.video.exportSession)) disposeVideoSession();
+  syncSettingsUi();
+}
+
+function syncRunButtonLabel() {
   const label = state.runButton?.querySelector("span");
-  if (label && !state.busy) label.textContent = meshMode ? "自动赛博网格" : "自动打码";
+  if (!label) return;
+  if (state.video.exportSession) label.textContent = "导出中";
+  else if (state.busy) label.textContent = isVideoEditor() ? "加载中" : "检测中";
+  else if (isVideoEditor()) label.textContent = state.video.enabled ? "关闭网格预览" : "开启网格预览";
+  else label.textContent = state.settings.effect === "cybermesh" ? "自动赛博网格" : "自动打码";
 }
 
 function setStatus(message, kind = "") {
@@ -248,11 +309,12 @@ function setBusy(busy) {
   state.busy = busy;
   if (state.runButton) {
     state.runButton.disabled = busy;
-    const label = state.runButton.querySelector("span");
-    if (label) label.textContent = busy ? "检测中" : state.settings.effect === "cybermesh" ? "自动赛博网格" : "自动打码";
     state.runButton.classList.toggle("running", busy);
   }
-  state.tools?.querySelectorAll("button,select,input").forEach((control) => control.disabled = busy);
+  state.tools?.querySelectorAll("button,select,input").forEach((control) => {
+    control.disabled = busy && !control.matches("[data-ic-video-cancel]");
+  });
+  syncRunButtonLabel();
 }
 
 function notify(message, error = false) {
@@ -262,6 +324,261 @@ function notify(message, error = false) {
 
 function isEditorOpen() {
   return Boolean(state.modal?.classList.contains("open"));
+}
+
+function isVideoEditor() {
+  const panel = state.modal?.querySelector(".image-edit-panel");
+  const video = document.getElementById("previewCurrentVideo");
+  return Boolean(panel?.classList.contains("video-preview-mode") && video);
+}
+
+function currentVideo() {
+  return document.getElementById("previewCurrentVideo");
+}
+
+function videoSource(video = currentVideo()) {
+  return video?.currentSrc || video?.getAttribute("src") || "";
+}
+
+function resetVideoTracks() {
+  state.video.tracks = [];
+  state.video.lastInferenceAt = -Infinity;
+  drawVideoMesh(state.video.overlay);
+}
+
+function ensureVideoOverlay(video) {
+  const frame = document.getElementById("previewFrame");
+  if (!frame || !video) throw new Error("视频预览器尚未准备好");
+  let overlay = frame.querySelector(".ic-cybermesh-video-overlay");
+  if (!overlay) {
+    overlay = document.createElement("canvas");
+    overlay.className = "ic-cybermesh-video-overlay";
+    overlay.setAttribute("aria-hidden", "true");
+    video.insertAdjacentElement("afterend", overlay);
+  }
+  const size = videoOutputSize(video.videoWidth, video.videoHeight);
+  if (overlay.width !== size.width || overlay.height !== size.height) {
+    overlay.width = size.width;
+    overlay.height = size.height;
+  }
+  state.video.overlay = overlay;
+  return overlay;
+}
+
+async function videoLandmarkerInstance() {
+  if (!state.videoLandmarkerPromise) {
+    state.videoLandmarkerPromise = (async () => {
+      const vision = await visionFileset();
+      return FaceLandmarker.createFromOptions(vision, {
+        baseOptions: { modelAssetPath: MODEL_URLS.landmarker },
+        runningMode: "VIDEO",
+        numFaces: 4,
+        minFaceDetectionConfidence: recognitionProfile(state.settings.recognitionStrength).minScore,
+        minFacePresenceConfidence: 0.25,
+        minTrackingConfidence: 0.25
+      });
+    })().catch((error) => {
+      state.videoLandmarkerPromise = null;
+      throw error;
+    });
+  }
+  const landmarker = await state.videoLandmarkerPromise;
+  const confidence = recognitionProfile(state.settings.recognitionStrength).minScore;
+  if (state.videoLandmarkerConfidence !== confidence) {
+    await landmarker.setOptions?.({ minFaceDetectionConfidence: confidence });
+    state.videoLandmarkerConfidence = confidence;
+  }
+  return landmarker;
+}
+
+function videoInferenceCanvas(video) {
+  const longest = Math.max(video.videoWidth, video.videoHeight);
+  const scale = Math.min(1, 960 / longest);
+  const width = Math.max(1, Math.round(video.videoWidth * scale));
+  const height = Math.max(1, Math.round(video.videoHeight * scale));
+  const canvas = state.video.inferenceCanvas || document.createElement("canvas");
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+  }
+  state.video.inferenceCanvas = canvas;
+  return canvas;
+}
+
+async function inferVideoFrame(video, timestamp, runToken) {
+  if (timestamp - state.video.lastInferenceAt < 100) return;
+  state.video.lastInferenceAt = timestamp;
+  const canvas = videoInferenceCanvas(video);
+  canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+  const landmarker = await videoLandmarkerInstance();
+  const result = await Promise.resolve(landmarker.detectForVideo(canvas, timestamp));
+  if (runToken !== state.runToken) return;
+  state.video.tracks = updateVideoFaceTracks(
+    state.video.tracks,
+    (result.faceLandmarks || []).slice(0, 4).map((landmarks) => landmarks.slice(0, 468)),
+    timestamp
+  );
+}
+
+function drawMeshLandmarks(context, tracks, width, height) {
+  const style = cyberMeshStyle(state.settings.meshPreset, state.settings);
+  const connections = FaceLandmarker.FACE_LANDMARKS_TESSELATION;
+  context.save();
+  context.lineCap = "round";
+  context.lineJoin = "round";
+  context.globalAlpha = style.opacity;
+  for (const track of tracks) {
+    const points = track.landmarks.map((point) => ({ x: point.x * width, y: point.y * height }));
+    if (!points.length) continue;
+    const xs = points.map((point) => point.x);
+    const faceWidth = Math.max(...xs) - Math.min(...xs);
+    const lineWidth = Math.max(1, Math.round(Math.max(1, faceWidth / 220) * style.lineScale));
+    context.shadowBlur = 0;
+    context.strokeStyle = style.shadow;
+    context.lineWidth = lineWidth * 3;
+    traceMesh(context, points, connections);
+    if (style.glowScale > 0) {
+      context.strokeStyle = style.glow;
+      context.shadowColor = style.glow;
+      context.shadowBlur = Math.max(1, lineWidth * 5 * style.glowScale);
+      context.lineWidth = lineWidth * 2;
+      traceMesh(context, points, connections);
+    }
+    context.shadowBlur = 0;
+    context.strokeStyle = style.highlight;
+    context.fillStyle = style.highlight;
+    context.lineWidth = lineWidth;
+    traceMesh(context, points, connections);
+    if (style.showPoints) {
+      for (const point of points) {
+        context.beginPath();
+        context.arc(point.x, point.y, Math.max(1, lineWidth), 0, Math.PI * 2);
+        context.fill();
+      }
+    }
+  }
+  context.restore();
+}
+
+function drawVideoMesh(overlay = state.video.overlay) {
+  if (!overlay?.width || !overlay.height) return;
+  const context = overlay.getContext("2d");
+  context.clearRect(0, 0, overlay.width, overlay.height);
+  drawMeshLandmarks(context, state.video.tracks, overlay.width, overlay.height);
+}
+
+function cancelPreviewFrame(video = currentVideo()) {
+  if (!state.video.frameCallback) return;
+  if (state.video.frameCallbackKind === "video") video?.cancelVideoFrameCallback?.(state.video.frameCallback);
+  else cancelAnimationFrame(state.video.frameCallback);
+  state.video.frameCallback = 0;
+  state.video.frameCallbackKind = "";
+}
+
+function schedulePreviewFrame(runToken = state.runToken) {
+  const video = currentVideo();
+  if (runToken !== state.runToken || !state.video.enabled || state.video.exportSession || !video) return;
+  const callback = async (now) => {
+    state.video.frameCallback = 0;
+    state.video.frameCallbackKind = "";
+    const source = videoSource(video);
+    if (runToken !== state.runToken || !state.video.enabled || state.video.exportSession || !isEditorOpen()) return;
+    if (source !== state.video.source) {
+      state.video.source = source;
+      resetVideoTracks();
+    }
+    try {
+      if (!state.video.inferencePending && video.readyState >= 2) {
+        state.video.inferencePending = true;
+        await inferVideoFrame(video, now, runToken);
+        state.video.inferencePending = false;
+      }
+      if (runToken !== state.runToken || state.video.exportSession) return;
+      drawVideoMesh(ensureVideoOverlay(video));
+    } catch (error) {
+      state.video.inferencePending = false;
+      console.error("[Face Effects] video preview", error);
+      setStatus(`视频预览失败：${error?.message || error}`, "error");
+      stopVideoPreview();
+      return;
+    }
+    schedulePreviewFrame(runToken);
+  };
+  state.video.frameCallbackKind = video.requestVideoFrameCallback ? "video" : "animation";
+  state.video.frameCallback = state.video.frameCallbackKind === "video"
+    ? video.requestVideoFrameCallback(callback)
+    : requestAnimationFrame(callback);
+}
+
+async function startVideoPreview() {
+  const video = currentVideo();
+  if (!video || !video.videoWidth || !video.videoHeight) {
+    setStatus("视频元数据尚未加载", "warning");
+    return;
+  }
+  const runToken = ++state.runToken;
+  state.video.enabled = true;
+  state.video.source = videoSource(video);
+  resetVideoTracks();
+  ensureVideoOverlay(video);
+  state.tools?.classList.add("open");
+  state.settingsButton?.classList.add("active");
+  setBusy(true);
+  setStatus("加载本地视频人脸模型…");
+  try {
+    await videoLandmarkerInstance();
+    if (runToken !== state.runToken || !state.video.enabled || !isEditorOpen()) return;
+    setStatus("网格预览已开启", "success");
+    schedulePreviewFrame(runToken);
+  } catch (error) {
+    if (runToken === state.runToken) {
+      state.video.enabled = false;
+      setStatus(`视频预览失败：${error?.message || error}`, "error");
+    }
+  } finally {
+    if (runToken === state.runToken) {
+      setBusy(false);
+      syncSettingsUi();
+    }
+  }
+}
+
+function stopVideoPreview(removeOverlay = false) {
+  state.runToken += 1;
+  state.video.enabled = false;
+  cancelPreviewFrame();
+  resetVideoTracks();
+  if (removeOverlay) {
+    state.video.overlay?.remove();
+    state.video.overlay = null;
+  }
+  syncSettingsUi();
+}
+
+function cancelVideoExport() {
+  const session = state.video.exportSession;
+  if (!session) return;
+  session.cancelled = true;
+  session.uploadController?.abort();
+  if (session.recorder?.state !== "inactive") session.recorder?.stop();
+  session.stream?.getTracks().forEach((track) => track.stop());
+  currentVideo()?.pause?.();
+  session.finish?.();
+  setStatus("正在取消导出…", "warning");
+}
+
+function disposeVideoSession() {
+  const exportSession = state.video.exportSession;
+  cancelVideoExport();
+  if (state.video.exportSession === exportSession) state.video.exportSession = null;
+  stopVideoPreview(true);
+  state.video.inferenceCanvas = null;
+  state.video.source = "";
+  state.video.inferencePending = false;
+  const promise = state.videoLandmarkerPromise;
+  state.videoLandmarkerPromise = null;
+  state.videoLandmarkerConfidence = null;
+  promise?.then((landmarker) => landmarker.close?.()).catch(() => {});
 }
 
 function imageReady(image) {
@@ -486,6 +803,290 @@ function paintCyberMeshes(image, meshes) {
   return meshes.length;
 }
 
+function videoMetadata(video) {
+  const editing = window.currentEditImage?.() || {};
+  const image = editing.image || {};
+  return {
+    editing,
+    duration: Number(video.duration),
+    width: Number(video.videoWidth),
+    height: Number(video.videoHeight),
+    frameRate: videoFrameRate(Number(image.fps || image.frame_rate || image.frameRate || 0))
+  };
+}
+
+function validateVideoExport(video) {
+  const metadata = videoMetadata(video);
+  const error = !videoSource(video) ? "不支持直播流或时长未知的视频" : validateVideoExportRequest(metadata, {
+    frameCallbacks: typeof video.requestVideoFrameCallback === "function",
+    recording: typeof HTMLCanvasElement.prototype.captureStream === "function" && typeof MediaRecorder === "function",
+    host: typeof window.createImageNodeAt === "function"
+  });
+  if (error) throw new Error(error);
+  return metadata;
+}
+
+function seekVideo(video, time) {
+  if (Math.abs(video.currentTime - time) < 0.002) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const timeout = window.setTimeout(() => finish(new Error("视频跳转超时")), 10_000);
+    const finish = (error) => {
+      window.clearTimeout(timeout);
+      video.removeEventListener("seeked", onSeeked);
+      video.removeEventListener("error", onError);
+      error ? reject(error) : resolve();
+    };
+    const onSeeked = () => finish();
+    const onError = () => finish(new Error("视频跳转失败"));
+    video.addEventListener("seeked", onSeeked, { once: true });
+    video.addEventListener("error", onError, { once: true });
+    video.currentTime = time;
+  });
+}
+
+function recorderOptions(width, height) {
+  const format = selectVideoRecorderFormat((mime) => MediaRecorder.isTypeSupported?.(mime) === true);
+  return {
+    format,
+    options: {
+      ...(format.mimeType ? { mimeType: format.mimeType } : {}),
+      videoBitsPerSecond: videoBitrate(width, height)
+    }
+  };
+}
+
+async function recordCyberMeshVideo(video, metadata, session) {
+  const size = videoOutputSize(metadata.width, metadata.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = size.width;
+  canvas.height = size.height;
+  const context = canvas.getContext("2d");
+  const stream = canvas.captureStream(metadata.frameRate);
+  const { format, options } = recorderOptions(size.width, size.height);
+  const recorder = new MediaRecorder(stream, options);
+  const chunks = [];
+  session.recorder = recorder;
+  session.stream = stream;
+  recorder.addEventListener("dataavailable", (event) => {
+    if (event.data?.size) chunks.push(event.data);
+  });
+  const stopped = new Promise((resolve) => recorder.addEventListener("stop", resolve, { once: true }));
+
+  await seekVideo(video, 0);
+  resetVideoTracks();
+  context.drawImage(video, 0, 0, size.width, size.height);
+  recorder.start(1000);
+  await new Promise((resolve, reject) => {
+    let frameCallback = 0;
+    let settled = false;
+    const timeout = window.setTimeout(() => finish(new Error("视频导出播放超时")), (metadata.duration + 10) * 1000);
+    const finish = (error) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timeout);
+      if (frameCallback) video.cancelVideoFrameCallback(frameCallback);
+      video.removeEventListener("ended", onEnded);
+      video.removeEventListener("error", onError);
+      session.finish = null;
+      error ? reject(error) : resolve();
+    };
+    const onEnded = () => finish();
+    const onError = () => finish(new Error("视频播放失败"));
+    const frame = async (now) => {
+      frameCallback = 0;
+      if (session.cancelled) return finish();
+      if (videoSource(video) !== session.source) {
+        session.cancelled = true;
+        return finish();
+      }
+      try {
+        await inferVideoFrame(video, now, session.runToken);
+        context.clearRect(0, 0, size.width, size.height);
+        context.drawImage(video, 0, 0, size.width, size.height);
+        drawMeshLandmarks(context, state.video.tracks, size.width, size.height);
+        drawVideoMesh(ensureVideoOverlay(video));
+        setStatus(`正在导出 ${Math.min(metadata.duration, video.currentTime).toFixed(1)} / ${metadata.duration.toFixed(1)} 秒`);
+      } catch (error) {
+        return finish(error);
+      }
+      if (video.ended) finish();
+      else frameCallback = video.requestVideoFrameCallback(frame);
+    };
+    session.finish = finish;
+    video.addEventListener("ended", onEnded, { once: true });
+    video.addEventListener("error", onError, { once: true });
+    frameCallback = video.requestVideoFrameCallback(frame);
+    video.play().catch(finish);
+  });
+
+  if (recorder.state !== "inactive") recorder.stop();
+  await stopped;
+  stream.getTracks().forEach((track) => track.stop());
+  if (session.cancelled) return null;
+  const mimeType = recorder.mimeType || format.mimeType || "video/webm";
+  if (!chunks.some((chunk) => chunk.size > 0)) throw new Error("浏览器没有生成视频数据");
+  return {
+    blob: new Blob(chunks, { type: mimeType }),
+    extension: mimeType.includes("mp4") ? "mp4" : format.extension,
+    width: size.width,
+    height: size.height
+  };
+}
+
+function videoExportName(editing, extension) {
+  const raw = editing.image?.name || String(editing.image?.url || "").split("/").pop() || "video";
+  const base = String(raw).split(/[?#]/)[0].replace(/\.[a-z0-9]{2,8}$/i, "").replace(/[\\/:*?"<>|]/g, "-") || "video";
+  return `${base}-cybermesh.${extension}`;
+}
+
+function downloadVideo(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.style.display = "none";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+async function addExportedVideoToCanvas(result, metadata, filename, session) {
+  if (session.cancelled) return { cancelled: true };
+  if (result.blob.size > 50 * 1024 * 1024) {
+    downloadVideo(result.blob, filename);
+    return { localOnly: true, reason: "成片超过 50MB，已下载到本地" };
+  }
+  const uploadController = new AbortController();
+  session.uploadController = uploadController;
+  try {
+    const file = new File([result.blob], filename, { type: result.blob.type });
+    const form = new FormData();
+    form.append("files", file, filename);
+    // ponytail: use the host endpoint directly because its upload helper cannot abort when the editor closes.
+    const response = await fetch("/api/ai/upload", {
+      method: "POST",
+      body: form,
+      signal: uploadController.signal
+    });
+    if (!response.ok) throw new Error((await response.text()) || "上传失败");
+    const uploaded = (await response.json()).files?.[0];
+    if (!uploaded?.url) throw new Error("上传没有返回文件地址");
+    if (session.cancelled) return { cancelled: true };
+    const sourceRect = metadata.editing.node ? window.nodeRect?.(metadata.editing.node) : null;
+    const point = sourceRect
+      ? { x: sourceRect.x + sourceRect.width + 240, y: sourceRect.y + sourceRect.height / 2 }
+      : { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+    window.pushUndo?.();
+    window.clearSelection?.();
+    window.createImageNodeAt(point, [{
+      ...uploaded,
+      name: filename,
+      kind: "video",
+      natural_w: result.width,
+      natural_h: result.height,
+      duration: metadata.duration
+    }], { select: true, skipUndo: true });
+    return { localOnly: false };
+  } catch (error) {
+    if (session.cancelled || error?.name === "AbortError") return { cancelled: true };
+    downloadVideo(result.blob, filename);
+    return { localOnly: true, reason: `上传失败，已下载到本地：${error?.message || error}` };
+  } finally {
+    if (session.uploadController === uploadController) session.uploadController = null;
+  }
+}
+
+async function exportVideo() {
+  if (state.busy || !isEditorOpen() || !isVideoEditor()) return;
+  const video = currentVideo();
+  let metadata;
+  try {
+    metadata = validateVideoExport(video);
+  } catch (error) {
+    setStatus(error.message, "error");
+    notify(error.message, true);
+    return;
+  }
+  const original = {
+    source: videoSource(video),
+    time: video.currentTime,
+    paused: video.paused,
+    muted: video.muted,
+    volume: video.volume,
+    playbackRate: video.playbackRate
+  };
+  const session = {
+    cancelled: false,
+    finish: null,
+    recorder: null,
+    stream: null,
+    uploadController: null,
+    runToken: ++state.runToken,
+    source: original.source
+  };
+  state.video.exportSession = session;
+  cancelPreviewFrame(video);
+  syncSettingsUi();
+  setBusy(true);
+  video.muted = true;
+  video.volume = 0;
+  video.playbackRate = 1;
+  try {
+    setStatus("准备静音视频导出…");
+    await videoLandmarkerInstance();
+    if (session.cancelled) return;
+    while (state.video.inferencePending && !session.cancelled) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+    if (session.cancelled) return;
+    const result = await recordCyberMeshVideo(video, metadata, session);
+    if (!result || session.cancelled) {
+      if (state.video.exportSession === session && isEditorOpen()) setStatus("已取消导出", "warning");
+      return;
+    }
+    const filename = videoExportName(metadata.editing, result.extension);
+    setStatus("正在上传成片…");
+    const saved = await addExportedVideoToCanvas(result, metadata, filename, session);
+    if (saved.cancelled || session.cancelled) {
+      if (state.video.exportSession === session && isEditorOpen()) setStatus("已取消导出", "warning");
+      return;
+    }
+    setStatus(saved.localOnly ? saved.reason : "赛博网格视频已添加到原视频右侧", saved.localOnly ? "warning" : "success");
+    notify(saved.localOnly ? saved.reason : "赛博网格视频已导出");
+  } catch (error) {
+    if (session.cancelled) return;
+    console.error("[Face Effects] video export", error);
+    const message = `视频导出失败：${error?.message || error}`;
+    setStatus(message, "error");
+    notify(message, true);
+  } finally {
+    if (session.recorder?.state !== "inactive") session.recorder?.stop();
+    session.stream?.getTracks().forEach((track) => track.stop());
+    const isCurrentSession = state.video.exportSession === session;
+    if (isCurrentSession) state.video.exportSession = null;
+    if (isCurrentSession && videoSource(video) === original.source && isEditorOpen()) {
+      video.pause();
+      try { await seekVideo(video, Math.min(original.time, metadata.duration)); } catch (_error) {}
+      video.muted = original.muted;
+      video.volume = original.volume;
+      video.playbackRate = original.playbackRate;
+      if (!original.paused) video.play().catch(() => {});
+    }
+    if (isCurrentSession) {
+      setBusy(false);
+      syncSettingsUi();
+      if (state.video.enabled && isEditorOpen()) schedulePreviewFrame(state.runToken);
+    }
+  }
+}
+
+function run() {
+  return isVideoEditor()
+    ? (state.video.enabled ? stopVideoPreview() : startVideoPreview())
+    : runAutoEffect();
+}
+
 async function runAutoEffect() {
   if (state.busy || !isEditorOpen()) return;
   const image = document.getElementById("cropImage");
@@ -556,6 +1157,6 @@ new MutationObserver(() => {
 
 window.InfiniteCanvasFaceMosaic = Object.freeze({
   version: VERSION,
-  run: runAutoEffect,
+  run,
   getSettings: () => ({ ...state.settings })
 });

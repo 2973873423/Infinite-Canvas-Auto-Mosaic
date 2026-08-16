@@ -10,7 +10,13 @@ import {
   filterDetections,
   mapDetectionToWindow,
   mapLandmarksToImage,
-  mosaicRegion
+  mosaicRegion,
+  selectVideoRecorderFormat,
+  updateVideoFaceTracks,
+  validateVideoExportRequest,
+  videoBitrate,
+  videoFrameRate,
+  videoOutputSize
 } from "../dist/face-mosaic/core.js";
 
 test("mosaic effect matches the source project's block averaging", () => {
@@ -82,4 +88,62 @@ test("face filtering, scan windows and privacy profiles stay compatible", () => 
     { x: 10, y: 10, width: 100, height: 100, score: 0.6 },
     { x: 12, y: 12, width: 100, height: 100, score: 0.9 }
   ])[0].score, 0.9);
+});
+
+test("video output keeps aspect ratio, caps at 1080p and uses even pixels", () => {
+  assert.deepEqual(videoOutputSize(1920, 1080), { width: 1920, height: 1080 });
+  assert.deepEqual(videoOutputSize(1080, 1920), { width: 1080, height: 1920 });
+  assert.deepEqual(videoOutputSize(3840, 2160), { width: 1920, height: 1080 });
+  assert.deepEqual(videoOutputSize(1111, 777), { width: 1110, height: 776 });
+  assert.deepEqual(videoOutputSize(0, 777), { width: 0, height: 0 });
+});
+
+test("video export chooses bounded frame rate, bitrate and recorder fallback", () => {
+  assert.equal(videoFrameRate(60), 30);
+  assert.equal(videoFrameRate(23.976), 23.976);
+  assert.equal(videoFrameRate(), 30);
+  assert.equal(videoBitrate(1920, 1080), 4_000_000);
+  assert.equal(videoBitrate(1280, 720), 2_500_000);
+  assert.equal(videoBitrate(640, 360), 1_500_000);
+
+  assert.deepEqual(selectVideoRecorderFormat((mime) => mime === "video/mp4"), {
+    mimeType: "video/mp4",
+    extension: "mp4"
+  });
+
+  const supported = new Set(["video/webm;codecs=vp8", "video/webm"]);
+  assert.deepEqual(selectVideoRecorderFormat((mime) => supported.has(mime)), {
+    mimeType: "video/webm;codecs=vp8",
+    extension: "webm"
+  });
+  assert.deepEqual(selectVideoRecorderFormat(() => false), { mimeType: "", extension: "webm" });
+});
+
+test("video export validation rejects unknown, long and unsupported inputs", () => {
+  const capabilities = { frameCallbacks: true, recording: true, host: true };
+  assert.equal(validateVideoExportRequest({ duration: 60, width: 1920, height: 1080 }, capabilities), "");
+  assert.match(validateVideoExportRequest({ duration: Infinity, width: 1, height: 1 }, capabilities), /时长未知/);
+  assert.match(validateVideoExportRequest({ duration: 61, width: 1, height: 1 }, capabilities), /60 秒/);
+  assert.match(validateVideoExportRequest({ duration: 1, width: 0, height: 1 }, capabilities), /尺寸/);
+  assert.match(validateVideoExportRequest({ duration: 1, width: 1, height: 1 }, { ...capabilities, recording: false }), /录制/);
+  assert.match(validateVideoExportRequest({ duration: 1, width: 1, height: 1 }, { ...capabilities, host: false }), /画布/);
+});
+
+test("video face tracks match, smooth, expire and remain capped at four", () => {
+  const face = (x, y) => [
+    { x, y, z: 0 },
+    { x: x + 0.1, y: y + 0.1, z: 0 }
+  ];
+  let tracks = updateVideoFaceTracks([], [face(0.1, 0.1), face(0.3, 0.1), face(0.5, 0.1), face(0.7, 0.1), face(0.9, 0.1)], 0);
+  assert.equal(tracks.length, 4);
+
+  tracks = updateVideoFaceTracks(tracks, [face(0.18, 0.1)], 100);
+  assert.equal(tracks.length, 4);
+  assert.ok(Math.abs(tracks[0].landmarks[0].x - 0.148) < 1e-9);
+  assert.equal(tracks[0].lastSeen, 100);
+
+  tracks = updateVideoFaceTracks(tracks, [], 251);
+  assert.equal(tracks.length, 1);
+  tracks = updateVideoFaceTracks(tracks, [], 351);
+  assert.equal(tracks.length, 0);
 });

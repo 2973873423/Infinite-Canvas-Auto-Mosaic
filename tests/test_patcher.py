@@ -30,6 +30,7 @@ class PatcherTest(unittest.TestCase):
 
         self.assertEqual(first["pages"], 2)
         self.assertEqual(second["pages"], 2)
+        self.assertEqual(first["version"], "0.3.0")
         for name in ("canvas.html", "smart-canvas.html"):
             text = (self.canvas_root / "static" / name).read_text(encoding="utf-8")
             self.assertEqual(text.count(PATCHER.CSS_START), 1)
