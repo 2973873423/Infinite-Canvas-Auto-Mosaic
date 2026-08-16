@@ -134,6 +134,13 @@ try {
   });
 
   await canvasPage.locator("[data-ic-face-mosaic-run]").click();
+  await canvasPage.waitForFunction(() => document.querySelector(".ic-face-mosaic-status")?.textContent === "加载本地人脸模型…");
+  await canvasPage.evaluate(() => document.getElementById("imageEditModal").classList.remove("open"));
+  await canvasPage.waitForFunction(() => !document.querySelector("[data-ic-face-mosaic-run]")?.disabled, null, { timeout: 60000 });
+  assert.equal(await canvasPage.locator(".ic-face-mosaic-status").textContent(), "");
+
+  await canvasPage.evaluate(() => document.getElementById("imageEditModal").classList.add("open"));
+  await canvasPage.locator("[data-ic-face-mosaic-run]").click();
   await canvasPage.waitForFunction(() => document.querySelector(".ic-face-mosaic-status")?.textContent === "正在定位面部网格…");
   await canvasPage.evaluate(() => document.getElementById("imageEditModal").classList.remove("open"));
   await canvasPage.waitForFunction(() => !document.querySelector("[data-ic-face-mosaic-run]")?.disabled);

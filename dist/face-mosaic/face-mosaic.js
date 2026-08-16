@@ -505,6 +505,7 @@ async function runAutoEffect() {
     const bounds = { width: image.naturalWidth, height: image.naturalHeight };
     setStatus("加载本地人脸模型…");
     const detectors = await detectorInstances();
+    if (runToken !== state.runToken || !isEditorOpen()) return;
     setStatus("正在识别人脸…");
     const detections = await detectAcrossWindows(detectors, image, bounds, runToken);
     const faces = dedupeDetections(filterDetections(detections, state.settings.recognitionStrength, bounds));
