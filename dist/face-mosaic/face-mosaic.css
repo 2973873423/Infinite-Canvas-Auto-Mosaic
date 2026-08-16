@@ -45,6 +45,10 @@
   white-space: nowrap;
 }
 
+.ic-face-mosaic-tools [hidden] {
+  display: none !important;
+}
+
 .ic-face-mosaic-tools select {
   min-width: 72px;
   height: 28px;
@@ -102,9 +106,21 @@
   color: #dc2626;
 }
 
-.image-edit-panel.video-preview-mode .ic-face-mosaic-controls,
-.image-edit-panel.video-preview-mode .ic-face-mosaic-tools {
-  display: none !important;
+.ic-cybermesh-video-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.image-edit-panel.video-preview-mode .ic-face-mosaic-controls {
+  display: flex;
+}
+
+.image-edit-panel.video-preview-mode .ic-face-mosaic-tools.open {
+  display: flex !important;
 }
 
 @media (max-width: 900px) {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install, verify, or remove the Infinite Canvas face mosaic patch."""
+"""Install, verify, or remove the Infinite Canvas face effects patch."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import uuid
 from pathlib import Path
 
 
-VERSION = "0.1.0"
+VERSION = "0.3.0"
 PROJECT_ROOT = Path(__file__).resolve().parent
 PAYLOAD_DIR = PROJECT_ROOT / "dist" / "face-mosaic"
 PAGE_NAMES = ("canvas.html", "smart-canvas.html")
@@ -215,7 +215,7 @@ def _default_root() -> Path | None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Infinite Canvas 自动打码补丁管理器")
+    parser = argparse.ArgumentParser(description="Infinite Canvas 自动人脸特效补丁管理器")
     parser.add_argument("command", choices=("install", "verify", "uninstall"))
     parser.add_argument("canvas_root", nargs="?", help="Infinite Canvas 根目录")
     args = parser.parse_args(argv)
