@@ -36,6 +36,8 @@ class PatcherTest(unittest.TestCase):
             self.assertEqual(text.count(PATCHER.SCRIPT_START), 1)
             self.assertIn("<main>keep me</main>", text)
         self.assertTrue((self.canvas_root / "static" / "face-mosaic" / "face-mosaic.js").is_file())
+        self.assertTrue((self.canvas_root / "static" / "face-mosaic" / "models" / "face_landmarker.task").is_file())
+        self.assertEqual((self.canvas_root / "main.py").read_text(encoding="utf-8"), "# host\n")
         self.assertTrue(PATCHER.verify(self.canvas_root)["ok"])
 
         removed = PATCHER.uninstall(self.canvas_root)

@@ -10,6 +10,12 @@ const AUTO_PROFILES = {
   strong: { paddingRatio: 0.25, blockRatio: 0.09, minBlock: 10, maxBlock: 36 }
 };
 
+const CYBER_MESH_PRESETS = {
+  silver: { shadow: "#17202A", glow: "#7AD8FF", highlight: "#F4FAFF" },
+  "ice-blue": { shadow: "#071A2C", glow: "#00C8FF", highlight: "#C8F7FF" },
+  red: { shadow: "#2A0808", glow: "#FF3344", highlight: "#FFD5D8" }
+};
+
 function clamp(value, min, max) {
   return Math.min(Math.max(value, min), max);
 }
@@ -100,6 +106,26 @@ export function autoMosaicProfile(level = "light", faceWidth = 0, overrides = {}
   );
 
   return { paddingRatio, blockSize };
+}
+
+export function cyberMeshStyle(preset = "ice-blue", overrides = {}) {
+  const selected = CYBER_MESH_PRESETS[preset] || CYBER_MESH_PRESETS["ice-blue"];
+  return {
+    preset: CYBER_MESH_PRESETS[preset] ? preset : "ice-blue",
+    ...selected,
+    lineScale: clamp((overrides.lineScalePercent ?? 25) / 100, 0.25, 3),
+    glowScale: clamp((overrides.glowScalePercent ?? 0) / 100, 0, 3),
+    opacity: clamp((overrides.opacityPercent ?? 22) / 100, 0, 1),
+    showPoints: overrides.showPoints === true
+  };
+}
+
+export function mapLandmarksToImage(landmarks, crop, bounds) {
+  return landmarks.map((point) => ({
+    x: clamp((crop.x + point.x * crop.width) / bounds.width, 0, 1),
+    y: clamp((crop.y + point.y * crop.height) / bounds.height, 0, 1),
+    z: point.z * crop.width / bounds.width
+  }));
 }
 
 export function manualBrushRect(point, size, bounds) {

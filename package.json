@@ -1,7 +1,7 @@
 {
   "name": "infinite-canvas-auto-mosaic",
-  "version": "0.1.0",
-  "description": "Offline automatic face mosaic patch for Infinite Canvas.",
+  "version": "0.2.0",
+  "description": "Offline automatic face mosaic and cyber-mesh patch for Infinite Canvas.",
   "private": true,
   "type": "module",
   "scripts": {

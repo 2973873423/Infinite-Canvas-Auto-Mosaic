@@ -1,11 +1,9 @@
 # Third-party notices
 
-This project vendors MediaPipe Tasks Vision 0.10.35 and the MediaPipe BlazeFace short-range and full-range face detector models.
+This plugin redistributes MediaPipe Tasks Vision JavaScript/WASM files and MediaPipe face model assets.
 
-- Project: MediaPipe
-- Copyright: Google LLC
-- License: Apache License 2.0
-- Source: https://github.com/google-ai-edge/mediapipe
-- Model source: https://storage.googleapis.com/mediapipe-models/face_detector/
+- MediaPipe: Copyright Google LLC, Apache License 2.0.
+- Model source: `https://storage.googleapis.com/mediapipe-models/`.
+- Included models: BlazeFace short range, BlazeFace full range, Face Landmarker float16 bundle.
 
-The complete Apache License 2.0 text is included at `third_party/MediaPipe-Apache-2.0.txt`.
+The complete Apache License 2.0 text is included at `third_party/MediaPipe-Apache-2.0.txt`. The host application is not bundled with this patch.

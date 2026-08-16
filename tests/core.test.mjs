@@ -3,11 +3,13 @@ import { test } from "node:test";
 
 import {
   autoMosaicProfile,
+  cyberMeshStyle,
   dedupeDetections,
   detectionScanWindows,
   expandRect,
   filterDetections,
   mapDetectionToWindow,
+  mapLandmarksToImage,
   mosaicRegion
 } from "../dist/face-mosaic/core.js";
 
@@ -25,6 +27,39 @@ test("mosaic effect matches the source project's block averaging", () => {
 
   assert.deepEqual(Array.from(result.data.slice(0, 8)), [25, 0, 0, 255, 25, 0, 0, 255]);
   assert.deepEqual(Array.from(result.data.slice(8, 16)), [90, 0, 0, 255, 100, 0, 0, 255]);
+});
+
+test("cyber mesh defaults match the desktop ice-blue subtle style", () => {
+  const style = cyberMeshStyle();
+
+  assert.equal(style.preset, "ice-blue");
+  assert.equal(style.lineScale, 0.25);
+  assert.equal(style.glowScale, 0);
+  assert.equal(style.opacity, 0.22);
+  assert.equal(style.showPoints, false);
+});
+
+test("cyber mesh presets clamp controls and map crop landmarks", () => {
+  const style = cyberMeshStyle("ice-blue", {
+    lineScalePercent: 900,
+    glowScalePercent: -20,
+    opacityPercent: 200,
+    showPoints: false
+  });
+  assert.equal(style.preset, "ice-blue");
+  assert.equal(style.lineScale, 3);
+  assert.equal(style.glowScale, 0);
+  assert.equal(style.opacity, 1);
+  assert.equal(style.showPoints, false);
+  assert.equal(cyberMeshStyle("silver").showPoints, false);
+  assert.deepEqual(
+    mapLandmarksToImage(
+      [{ x: 0, y: 0, z: -0.1 }, { x: 1, y: 1, z: 0.2 }],
+      { x: 100, y: 50, width: 200, height: 100 },
+      { width: 1000, height: 500 }
+    ),
+    [{ x: 0.1, y: 0.1, z: -0.02 }, { x: 0.3, y: 0.3, z: 0.04 }]
+  );
 });
 
 test("face filtering, scan windows and privacy profiles stay compatible", () => {
